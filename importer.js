@@ -13,7 +13,7 @@ var PORTAL_IMPORT = async function () {
   document.body.appendChild(box);
   var say = function (t) { box.innerHTML = t; };
   var pad = function (n) { return String(n).padStart(2, "0"); };
-  var iso = function (s) { var p = s.split("-"); return p[2] + "-" + pad(MON.indexOf(p[1].toUpperCase()) / 3 + 1) + "-" + pad(p[0]); };
+  var iso = function (s) { var p = s.split("-"); return p[2] + "-" + (/^\d{2}$/.test(p[1]) ? pad(p[1]) : pad(MON.indexOf(p[1].toUpperCase()) / 3 + 1)) + "-" + pad(p[0]); };
   var txt = function (el) { return el ? el.textContent.replace(/\s+/g, " ").trim() : ""; };
   var cells = function (tr) { return Array.from(tr.querySelectorAll("td")).map(txt); };
   try {
@@ -31,37 +31,76 @@ var PORTAL_IMPORT = async function () {
     say("Finding your semester…");
     var menu = await post("academics/common/StudentAttendance", { verifyMenu: "true", nocache: "@(new Date().getTime())" });
     var sems = Array.from(menu.querySelectorAll("option")).filter(function (o) {
-      return /^[A-Z]{2}\d{6,}$/.test(o.value) && /Semester/i.test(o.textContent) && !/Industry|LLM|LAW|I year|Freshers|Inter|Intra|Tri /i.test(o.textContent);
+      return /^[A-Z]{2}\d{6,}$/.test(o.value) && /Semester|Winter/i.test(o.textContent) && !/Industry|LLM|LAW|I year|Freshers|\b(?:Inter|Intra)\b|Tri /i.test(o.textContent);
     });
     if (!sems.length) throw new Error("Couldn't find your current semester.");
-    var semId = sems[0].value, semName = txt(sems[0]).replace(/\s*-\s*[A-Z]{2,3}$/, "");
+    say("<b>Choose a semester</b><br><select id=\"att-semester\" style=\"box-sizing:border-box;width:100%;margin-top:10px;padding:10px;border-radius:8px;font:inherit\"></select><div><button id=\"att-semester-go\" style=\"margin:10px 8px 0 0;padding:9px 14px;border:0;border-radius:8px;font:inherit;font-weight:600;cursor:pointer\">Continue</button><button id=\"att-semester-cancel\" style=\"margin-top:10px;padding:9px 14px;border:0;border-radius:8px;background:transparent;color:#9ca3af;font:inherit;cursor:pointer\">Cancel</button></div>");
+    var picker = box.querySelector("#att-semester");
+    sems.forEach(function (sem) {
+      var option = document.createElement("option");
+      option.value = sem.value;
+      option.textContent = txt(sem);
+      picker.appendChild(option);
+    });
+    var selectedId = await new Promise(function (resolve) {
+      box.querySelector("#att-semester-go").onclick = function () { resolve(picker.value); };
+      box.querySelector("#att-semester-cancel").onclick = function () { box.remove(); resolve(""); };
+    });
+    if (!selectedId) return;
+    var selectedSem = sems.find(function (sem) { return sem.value === selectedId; });
+    var semId = selectedSem.value, semName = txt(selectedSem).replace(/\s*-\s*[A-Z]{2,3}$/, "");
 
     say("Reading attendance for " + semName + "…");
     var sum = await post("processViewStudentAttendance", { semesterSubId: semId });
     var courses = [];
-    Array.from(sum.querySelectorAll("[onclick*=processViewAttendanceDetail]")).forEach(function (a) {
-      var m = a.getAttribute("onclick").match(/processViewAttendanceDetail\('([^']+)','([^']+)'\)/);
+    Array.from(sum.querySelectorAll("[onclick*=processViewAttendanceDetail], [onclick*=callStudentAttendanceDetailDisplay]")).forEach(function (a) {
+      var onclick = a.getAttribute("onclick");
+      var modern = onclick.match(/callStudentAttendanceDetailDisplay\('([^']+)','([^']+)','([^']+)','([^']+)'\)/);
+      var legacy = onclick.match(/processViewAttendanceDetail\('([^']+)','([^']+)'\)/);
       var tr = a.closest("tr");
-      if (!m || !tr) return;
+      if ((!modern && !legacy) || !tr) return;
       var c = cells(tr);
+      if (modern) {
+        var courseCell = c.find(function (v) { return /^[A-Z]{3,5}\d{3}[A-Z]?\s*-/.test(v); }) || "";
+        var courseParts = courseCell.split(" - ");
+        var code = courseParts.shift();
+        courseParts.pop();
+        var detailCell = c.find(function (v) { return /^[A-Z]{2}\d{10,}\s*-/.test(v); }) || "";
+        var slot = detailCell.split(" - ")[1] || "";
+        if (!/^[A-Z]{3,5}\d{3}[A-Z]?$/.test(code) || !courseParts.length || !/^(?:[A-Z]{1,2}\d+)(?:\+[A-Z]{1,2}\d+)*$/.test(slot)) return;
+        courses.push({ semesterSubId: modern[1], registerNumber: modern[2], courseId: modern[3], courseType: modern[4], code: code, name: courseParts.join(" - "), type: modern[4], slot: slot, att: [0, 0], rows: [], modern: true });
+        return;
+      }
       var k = c.findIndex(function (v) { return /^[A-Z]{3,5}\d{3}[A-Z]?$/.test(v); });
       var nums = c.filter(function (v) { return /^\d+$/.test(v); }).map(Number).slice(-3);
       if (k < 0 || nums.length < 3) return;
-      courses.push({ classId: m[1], slot: m[2], code: c[k], name: c[k + 1], type: c[k + 2], att: [nums[0], nums[1]], rows: [] });
+      courses.push({ classId: legacy[1], slot: legacy[2], code: c[k], name: c[k + 1], type: c[k + 2], att: [nums[0], nums[1]], rows: [] });
     });
     if (!courses.length) throw new Error("No courses found for " + semName + ".");
 
     for (var i = 0; i < courses.length; i++) {
       var c = courses[i];
       say("Reading every class… " + (i + 1) + " of " + courses.length);
-      var d = await post("processViewAttendanceDetail", { classId: c.classId, slotName: c.slot });
-      Array.from(d.querySelectorAll("tr")).forEach(function (tr) {
+      var d = c.modern
+        ? await post("processViewAttendanceDetail", { semesterSubId: c.semesterSubId, registerNumber: c.registerNumber, courseId: c.courseId, courseType: c.courseType })
+        : await post("processViewAttendanceDetail", { classId: c.classId, slotName: c.slot });
+      var detailRows = d.querySelectorAll(c.modern ? "#StudentAttendanceDetailDataTable tr" : "tr");
+      Array.from(detailRows).forEach(function (tr) {
         var x = cells(tr);
-        var k = x.findIndex(function (v) { return /^\d\d-[A-Za-z]{3}-\d{4}$/.test(v); });
+        var k = x.findIndex(function (v) { return /^\d\d-(?:[A-Za-z]{3}|\d\d)-\d{4}$/.test(v); });
         if (k < 0) return;
         var st = x[k + 3] || "";
         c.rows.push([iso(x[k]), x[k + 1], /duty/i.test(st) ? "OD" : /present/i.test(st) ? "P" : /absent/i.test(st) ? "A" : st]);
       });
+      if (c.modern) {
+        var countable = c.rows.filter(function (r) { return /^(P|A|OD)$/.test(r[2]); });
+        c.att = [countable.filter(function (r) { return r[2] === "P" || r[2] === "OD"; }).length, countable.length];
+        delete c.semesterSubId;
+        delete c.registerNumber;
+        delete c.courseId;
+        delete c.courseType;
+        delete c.modern;
+      }
       delete c.classId;
     }
 
