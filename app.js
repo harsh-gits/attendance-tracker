@@ -1,7 +1,7 @@
 "use strict";
 
 const KEY = "attendance.v3";
-const APP_VERSION = "1.36.3"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
+const APP_VERSION = "1.36.4"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -459,14 +459,19 @@ const bookmarklet = "javascript:" + ("void (" + PORTAL_IMPORT.toString().replace
 // Phones cut bookmarks off at about 4,900 characters, so the phone bookmark carries
 // the import code compressed and unpacks it when tapped (about 3,900 characters).
 let phoneBookmark = bookmarklet;
+let phoneBookmarkReady = false;
 (async () => {
-  if (!window.CompressionStream) return;
-  const code = new TextEncoder().encode("void (" + PORTAL_IMPORT.toString().replace("__APP__", APP_URL) + ")();");
-  const z = new Uint8Array(await streamText(code, new CompressionStream("deflate-raw")).arrayBuffer());
-  let bin = "";
-  for (const b of z) bin += String.fromCharCode(b);
-  phoneBookmark = "javascript:void(new Response(new Blob([Uint8Array.from(atob('" + btoa(bin) +
-    "'),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text().then(eval))";
+  try {
+    if (window.CompressionStream && window.DecompressionStream) {
+      const code = new TextEncoder().encode("void (" + PORTAL_IMPORT.toString().replace("__APP__", APP_URL) + ")();");
+      const z = new Uint8Array(await streamText(code, new CompressionStream("deflate")).arrayBuffer());
+      let bin = "";
+      for (const b of z) bin += String.fromCharCode(b);
+      phoneBookmark = "javascript:void(new Response(new Blob([Uint8Array.from(atob('" + btoa(bin) +
+        "'),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'))).text().then(eval))";
+    }
+  } catch (e) { /* Keep the uncompressed bookmark if compression is unavailable. */ }
+  phoneBookmarkReady = true;
 })();
 const ZIP_URL = "https://github.com/harsh-gits/attendance-tracker/archive/refs/heads/main.zip";
 
@@ -1545,6 +1550,7 @@ document.addEventListener("click", e => {
   if (act === "hideInstall") { try { localStorage.setItem("installHidden", "1"); } catch (e) { /* ignore */ } render(); }
   if (act === "back") go(() => { openCourse = null; render(); }, "prev");
   if (act === "copyBm") {
+    if (!phoneBookmarkReady) { toast("The bookmark is still preparing. Tap again in a moment."); return; }
     copyText(phoneBookmark).then(() => copied(t) || toast(`Bookmark copied (${phoneBookmark.length} characters). Paste it as the bookmark's address.`), () => toast("Couldn't copy."));
   }
   if (act === "paste" || act === "pasteClip") {
