@@ -1,7 +1,7 @@
 "use strict";
 
 const KEY = "attendance.v3";
-const APP_VERSION = "1.36.4"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
+const APP_VERSION = "1.36.5"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -558,7 +558,7 @@ function importHtml(first) {
       <ol class="steps">
         <li><button class="inline" data-act="copyBm">Copy the bookmark</button></li>
         <li>Bookmark any page, then edit that bookmark: name it <b>Import attendance</b> and paste as its address (replace everything there).</li>
-        <li>Log in to your student portal. <b>Android:</b> type <i>Import attendance</i> in the address bar and tap the ☆ bookmark. <b>iPhone:</b> open Bookmarks and tap it.</li>
+        <li>Log in to your student portal. <b>Android Chrome:</b> tap the address bar, type <i>Import attendance</i>, then tap the ☆ bookmark suggestion. Don't press Enter or open <b>⋮ → Bookmarks</b>. <b>iPhone:</b> open Bookmarks and tap it.</li>
         <li>Tap <b>Open the app</b>. On the iPhone home-screen app, tap <b>Copy</b> instead and paste below.</li>
       </ol>
     </div>
