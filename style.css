@@ -597,7 +597,7 @@ ul.hist { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; color: var(--m
 .src { display: inline; margin-left: 4px; font-size: 12.5px; color: var(--muted); }
 .src::before { content: "· "; }
 
-.markall { display: flex; align-items: center; gap: 2px; padding: 6px 8px 6px 14px; border-top: 1px solid var(--line); background: var(--panel-2); }
+.markall { display: flex; align-items: center; gap: 2px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
 .markall span { flex: 1; font-size: 13px; font-weight: 600; color: var(--muted); }
 .markall button { border: 0; background: transparent; color: var(--accent); font-size: 13.5px; font-weight: 650; padding: 10px; border-radius: 9px; }
 .markall button[data-all="A"] { color: var(--bad); }

@@ -1,7 +1,7 @@
 "use strict";
 
 const KEY = "attendance.v3";
-const APP_VERSION = "1.36.5"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
+const APP_VERSION = "1.36.6"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -605,6 +605,7 @@ function renderDay() {
   if (sessions.length) {
     const done = sessions.every(({ c, k }) => statusOf(c, k));
     h += `<div class="sessions">`;
+    h += `<div class="markall"><span${done ? ` class="done"` : ""}>${done ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>All marked` : "Mark all"}</span><button data-all="P">Present</button><button data-all="A">Absent</button><button data-all="">Clear mine</button></div>`;
     for (const { c, k } of sessions) {
       const st = statusOf(c, k);
       let hint = "";
@@ -623,7 +624,7 @@ function renderDay() {
           ${statusButtons(c, k)}
         </div>`;
     }
-    h += `<div class="markall"><span${done ? ` class="done"` : ""}>${done ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>All marked` : "Mark all"}</span><button data-all="P">Present</button><button data-all="A">Absent</button><button data-all="">Clear mine</button></div></div>`;
+    h += `</div>`;
   } else {
     const next = classDayFrom(sel, 1), prev = next ? null : classDayFrom(sel, -1), to = next || prev;
     h += `<div class="empty"><p>${info && /holiday/i.test(info.type) ? "Holiday, no classes" : "No classes"}</p>${to
