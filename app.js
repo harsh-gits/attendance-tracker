@@ -1,7 +1,7 @@
 "use strict";
 
 const KEY = "attendance.v3";
-const APP_VERSION = "1.36.6"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
+const APP_VERSION = "1.37.0"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -36,7 +36,7 @@ const timeOf = (slot, day) => ((SLOT_AT[slot.split("+")[0]] || []).find(x => x.d
 // ---------- storage ----------
 // Saved in both localStorage and IndexedDB, and marked persistent, so the
 // browser keeps it until you change it.
-const fresh = (strict = false) => ({ data: null, edits: {}, calEdits: {}, strict, savedAt: 0 });
+const fresh = (strict = false, fast = false) => ({ data: null, edits: {}, calEdits: {}, strict, fast, savedAt: 0 });
 const validState = s => !!s && typeof s.edits === "object" && (!s.data || validImport(s.data));
 function load() {
   try {
@@ -416,7 +416,7 @@ function refreshLink() {
 }
 
 function restore(s) {
-  state = { data: s.data, edits: s.edits || {}, editTimes: s.editTimes || {}, calEdits: s.calEdits || {}, history: s.history || [], strict: !!s.strict, savedAt: s.savedAt || 0, remTime: s.remTime, theme: s.theme };
+  state = { data: s.data, edits: s.edits || {}, editTimes: s.editTimes || {}, calEdits: s.calEdits || {}, history: s.history || [], strict: !!s.strict, fast: !!s.fast, savedAt: s.savedAt || 0, remTime: s.remTime, theme: s.theme };
   M = build(state.data);
   save();
 }
@@ -480,6 +480,7 @@ const $ = q => document.querySelector(q);
 
 function render() {
   const setup = !M;
+  applyFast();
   document.body.classList.toggle("setup", setup);
   if (setup) tab = "day";
   document.body.dataset.tab = tab;
@@ -1025,6 +1026,10 @@ function renderSettings() {
     <h2>Theme</h2>
     <div class="themes">${THEMES.map(([id, name, sw]) => `<button class="theme${(state.theme || "ocean") === id ? " on" : ""}" data-theme="${id}"><i style="background:${sw}"></i>${name}</button>`).join("")}</div>
 
+    <h2>Speed</h2>
+    <label class="switch"><input type="checkbox" id="fast" ${state.fast ? "checked" : ""}> Fast mode (instant numbers, no sliding screens)</label>
+    <p class="note">Skips the rolling digits, screen slides and confetti so every tap lands immediately. Turn it off to get the full motion design back.</p>
+
     <h2>Percentage rule</h2>
     <label class="switch"><input type="checkbox" id="strict" ${state.strict ? "checked" : ""}> Strict 75% (ignore the portal's rounding up)</label>
     <p class="note">The portal rounds up, so 74.2% shows as 75%. Turn this on to keep a safety margin. On duty counts as present, like on the portal.</p>
@@ -1192,13 +1197,16 @@ function applyTheme() {
 }
 
 // ---------- motion ----------
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Fast mode (Settings) or prefers-reduced-motion: every animation system checks this.
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches || !!state.fast;
+const applyFast = () => document.body.classList.toggle("fast", !!state.fast);
 const mondayOf = d => addDays(d, -((parse(d).getDay() + 6) % 7));
 // Moving to another day: glide inside the same week, slide when the week changes.
+// Day moves render directly (no View Transition): the snapshot-and-animate cycle
+// costs 200–400ms on mid-range phones and is the main swipe jank.
 function moveTo(d) {
   if (d === sel) return;
-  const x = stripInfo(), fwd = d > sel, same = x ? x.days.includes(d) : mondayOf(d) === mondayOf(sel);
-  go(() => { sel = d; tab = "day"; render(); }, same ? (fwd ? "dnext" : "dprev") : (fwd ? "next" : "prev"));
+  sel = d; tab = "day"; render();
 }
 // Smooth cross-fade between screens where the browser supports it.
 function go(fn, dir) {
@@ -1210,7 +1218,7 @@ function go(fn, dir) {
 let shownPct = null, countRaf = 0;
 function countTo(el, target) {
   if (target === null) { el.textContent = "–"; shownPct = null; return; }
-  const from = shownPct === null ? (calm() ? target : Math.max(0, target - 12)) : shownPct, t0 = performance.now(), dur = 650;
+  const from = shownPct === null ? (calm() ? target : Math.max(0, target - 12)) : shownPct, t0 = performance.now(), dur = 200;
   cancelAnimationFrame(countRaf);
   const tick = now => {
     const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
@@ -1272,7 +1280,7 @@ function odometer(el, from, to, up) {
     else seq.push(t[i]);
     if (!up) seq.reverse();
     const len = seq.length - 1, start = up ? 0 : len, end = up ? len : 0;
-    h += `<span class="odo"><span class="odo-c" style="transform:translateY(${-start * 1.15}em);transition-delay:${cols++ * 45}ms" data-end="${-end * 1.15}">${seq.map(c => `<span>${c === " " ? "&nbsp;" : esc(c)}</span>`).join("")}</span></span>`;
+    h += `<span class="odo"><span class="odo-c" style="transform:translateY(${-start * 1.15}em);transition-delay:${cols++ * 15}ms" data-end="${-end * 1.15}">${seq.map(c => `<span>${c === " " ? "&nbsp;" : esc(c)}</span>`).join("")}</span></span>`;
   }
   el.innerHTML = h;
   el.classList.remove("went-up", "went-down");
@@ -1280,7 +1288,7 @@ function odometer(el, from, to, up) {
   el.getBoundingClientRect();
   el.querySelectorAll(".odo-c").forEach(c => { c.style.transform = `translateY(${c.dataset.end}em)`; });
   clearTimeout(el._odo);
-  el._odo = setTimeout(() => { el.textContent = to; el.classList.remove("went-up", "went-down"); }, 1100);
+  el._odo = setTimeout(() => { el.textContent = to; el.classList.remove("went-up", "went-down"); }, 320);
 }
 
 const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* ignore */ } };
@@ -1496,7 +1504,14 @@ document.addEventListener("click", e => {
   if (t.dataset.st) {
     const seg = t.closest(".seg"), c = course(seg.dataset.key);
     const k = c.classes.find(x => x.date === seg.dataset.date && x.slot === seg.dataset.slot);
-    change([[c, k, statusOf(c, k) === t.dataset.st ? null : t.dataset.st]]);
+    const cur = statusOf(c, k), next = cur === t.dataset.st ? null : t.dataset.st;
+    // Optimistic flip: land the tapped control before the rest of the screen settles.
+    seg.dataset.on = next || "";
+    seg.style.setProperty("--i", Math.max(["P", "A", "OD", "C"].indexOf(next), 0));
+    seg.querySelectorAll("button").forEach(b => { const on = b.dataset.st === next; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    const sess = seg.closest(".sess");
+    if (sess) sess.className = "sess" + (next ? ` st-${next}` : " st-none");
+    change([[c, k, next]]);
     return;
   }
   if (t.dataset.all !== undefined) {
@@ -1534,7 +1549,7 @@ document.addEventListener("click", e => {
     const d = t.dataset.date;
     if (tab === "cal" && t.closest(".grid") && d !== sel) { sel = d; render(); return; }
     if (t.closest(".week") && tab === "day") { moveTo(d); return; }
-    go(() => { sel = d; tab = "day"; render(); window.scrollTo(0, 0); }, d > sel ? "next" : d < sel ? "prev" : "fade");
+    sel = d; tab = "day"; render(); window.scrollTo(0, 0);
     return;
   }
   const act = t.dataset.act;
@@ -1588,7 +1603,7 @@ document.addEventListener("click", e => {
     const ups = editsList().filter(x => x.k.date > todayIso()).map(x => [x.c, x.k, null]);
     if (ups.length) change(ups);
   }
-  if (act === "reset" && armed(t, "Tap again to remove")) { state = fresh(state.strict); M = null; save(); render(); }
+  if (act === "reset" && armed(t, "Tap again to remove")) { state = fresh(state.strict, state.fast); M = null; save(); render(); }
 });
 
 document.addEventListener("input", e => {
@@ -1606,6 +1621,7 @@ document.addEventListener("change", e => {
     return;
   }
   if (e.target.id === "strict") { state.strict = e.target.checked; save(); renderHeader(); }
+  if (e.target.id === "fast") { state.fast = e.target.checked; save(); render(); }
   if (e.target.id === "remTime" && e.target.value) { state.remTime = e.target.value; save(); }
   if (e.target.id === "importFile" && e.target.files[0]) {
     e.target.files[0].text().then(txt => {
@@ -1685,7 +1701,7 @@ document.addEventListener("scroll", e => {
     if (!x || stripDrag || x.days.includes(sel)) return;
     const today = todayIso(), d = x.days.includes(today) ? today : x.days.find(ds => parse(ds).getDay() === 1) || x.days[0];
     buzz(6);
-    go(() => { sel = d; render(); }, d > sel ? "dnext" : "dprev");
+    sel = d; render();
   }, 140);
 }, true);
 // Resizing or rotating changes the width of a day, so keep the selected day's week in view.

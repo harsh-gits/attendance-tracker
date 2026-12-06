@@ -265,10 +265,10 @@ main { max-width: 1168px; margin: 0 auto; padding: 16px; }
 .ds-mid b[data-roll] { display: block; }
 .odo { display: inline-block; height: 1.15em; line-height: 1.15em; overflow: hidden; vertical-align: bottom;
   -webkit-mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
-.odo-c { display: flex; flex-direction: column; transition: transform .75s cubic-bezier(.2, 1.25, .35, 1); will-change: transform; }
+.odo-c { display: flex; flex-direction: column; transition: transform .28s cubic-bezier(.2, 1.25, .35, 1); will-change: transform; }
 .odo-c > span { height: 1.15em; text-align: center; }
-.went-up, .went-up .odo-c > span { color: var(--good) !important; -webkit-text-fill-color: var(--good); transition: color .9s; }
-.went-down, .went-down .odo-c > span { color: var(--bad) !important; -webkit-text-fill-color: var(--bad); transition: color .9s; }
+.went-up, .went-up .odo-c > span { color: var(--good) !important; -webkit-text-fill-color: var(--good); transition: color .35s; }
+.went-down, .went-down .odo-c > span { color: var(--bad) !important; -webkit-text-fill-color: var(--bad); transition: color .35s; }
 
 /* ---------- subject cards ---------- */
 .cards { display: grid; gap: 10px; }
@@ -501,6 +501,9 @@ ul.hist { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; color: var(--m
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
+
+/* Fast mode (Settings): same effect as prefers-reduced-motion, but user-toggled. */
+body.fast *, body.fast *::before, body.fast *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 
 /* ---------- wider screens ---------- */
 @media (min-width: 560px) {
