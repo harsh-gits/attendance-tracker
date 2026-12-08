@@ -1,7 +1,7 @@
 "use strict";
 
 const KEY = "attendance.v3";
-const APP_VERSION = "1.39.2"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
+const APP_VERSION = "1.39.3"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -1020,9 +1020,11 @@ function renderCal() {
   }
 
   let h = `<div class="vwrap">
-      <div class="vtop"><div class="wdrow">${WD.map(w => `<span>${w[0]}</span>`).join("")}</div>
-        <button class="chip" data-act="calToday">Today</button></div>
-      <div class="vmonths${calPicked ? " picked" : ""}" id="vmonths">${monthsHtml}</div>
+      <div class="vtop"><button class="chip" data-act="calToday">Today</button></div>
+      <div class="vmonths${calPicked ? " picked" : ""}" id="vmonths">
+        <div class="vwdrow">${WD.map(w => `<span>${w[0]}</span>`).join("")}</div>
+        ${monthsHtml}
+      </div>
     </div>
     <div class="legend"><span><em class="dot"></em> class day</span><span><em class="abs">✗</em> absent</span><span><em class="unm">?</em> not marked</span><span class="hol">holiday</span><span class="exm">exams</span></div>
     <div class="calday" id="calday"></div>`;

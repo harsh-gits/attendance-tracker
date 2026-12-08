@@ -366,44 +366,64 @@ td.run { text-align: right; font-weight: 700; white-space: nowrap; }
 /* ---------- calendar ---------- */
 .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .wd { text-align: center; font-size: 12.5px; color: var(--muted); padding-bottom: 2px; font-weight: 650; }
-.vwrap { display: flex; flex-direction: column; gap: 6px; }
-.vtop { display: flex; align-items: center; gap: 10px; }
-.wdrow { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); font-size: 12.5px; color: var(--muted); font-weight: 650; text-align: center; letter-spacing: .4px; }
-.vmonths { position: relative; max-height: min(72vh, 660px); max-height: min(72dvh, 660px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; will-change: scroll-position;
-  scroll-snap-type: y proximity; padding: 4px 2px 40vh; padding-bottom: 40dvh; border-radius: 18px; background: var(--panel-2, transparent); border: 1px solid var(--line); }
-.vmonth { padding: 0 2px; content-visibility: auto; contain-intrinsic-size: auto 340px; }
-.vmonth + .vmonth { margin-top: 10px; }
-.vhead { display: flex; align-items: baseline; gap: 10px; padding: 8px 6px 10px; scroll-snap-align: start; }
-.vhead b { font-size: 17px; letter-spacing: .2px; }
-.vhead small { font-size: 12.5px; color: var(--muted); }
+
+/* vertical calendar */
+.vwrap { display: flex; flex-direction: column; gap: 0; }
+.vtop { display: flex; align-items: center; justify-content: flex-end; padding: 0 2px 6px; }
+
+/* sticky weekday header — lives INSIDE .vmonths so it shares the same grid width */
+.vwdrow { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+  padding: 8px 0 6px; background: var(--bg); border-bottom: 1px solid var(--line);
+  margin-bottom: 2px; }
+.vwdrow span { text-align: center; font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: .5px; }
+
+.vmonths { position: relative; max-height: min(72vh, 660px); max-height: min(72dvh, 660px);
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; will-change: scroll-position;
+  scroll-snap-type: y proximity; padding: 0 10px 40vh; padding-bottom: 40dvh;
+  border-radius: 18px; background: var(--panel-2, transparent); border: 1px solid var(--line); }
+.vmonth { padding: 0; content-visibility: auto; contain-intrinsic-size: auto 340px; }
+.vmonth + .vmonth { margin-top: 16px; }
+.vhead { display: flex; align-items: baseline; gap: 10px; padding: 14px 0 8px; scroll-snap-align: start; }
+.vhead b { font-size: 18px; font-weight: 700; letter-spacing: .1px; }
+.vhead small { font-size: 12.5px; color: var(--muted); font-weight: 500; }
 .vweek { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; scroll-snap-align: start; margin-bottom: 4px; }
 .vweek .blank { aspect-ratio: 1; background: transparent; pointer-events: none; }
-.day { position: relative; aspect-ratio: 1; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: clamp(12px, 3.5vw, 14.5px); font-weight: 600; padding: 0; touch-action: pan-y; min-width: 0; transition: transform .35s cubic-bezier(.2, .9, .25, 1.2), opacity .3s, filter .3s; }
-.day:active { transform: scale(.92); }
-@media (hover: hover) { .day:not(.off):hover { border-color: var(--accent); } }
-.day.off { background: transparent; border-color: transparent; color: var(--off); }
+
+/* day cell */
+.day { position: relative; aspect-ratio: 1; border-radius: 10px; background: var(--panel); border: 1.5px solid var(--line);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  font-size: clamp(11px, 3.2vw, 15px); font-weight: 600; padding: 0; touch-action: manipulation; min-width: 0;
+  transition: transform .32s cubic-bezier(.2,.9,.25,1.15), opacity .28s, filter .28s; }
+.day:active { transform: scale(.88); }
+@media (hover: hover) { .day:not(.off):hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); } }
+.day.off { background: transparent; border-color: transparent; color: var(--muted); opacity: .45; }
 .day.holiday { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
 .day.exam { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-.day.today { border-color: var(--accent); }
+.day.today { border-color: var(--accent); font-weight: 800; }
+.day.today::after { content: ""; position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%); width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
 .day.sel { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.day em, .legend em { font-style: normal; font-size: 12px; line-height: 1; }
-/* Focused day: other months recede in one cheap blur layer each; inside the
-   focused month only opacity changes, so low-end devices stay at 60fps. */
-.vmonths.picked .vmonth { transition: filter .45s cubic-bezier(.2, .9, .25, 1), opacity .45s; opacity: .4; filter: saturate(.5) blur(1.2px); }
+.day em, .legend em { font-style: normal; font-size: 11px; line-height: 1; }
+
+/* focus state: other months blur-dim, picked month stays sharp */
+.vmonths.picked .vmonth { transition: filter .4s cubic-bezier(.2,.9,.25,1), opacity .4s; opacity: .35; filter: saturate(.4) blur(1px); }
+.vmonths.picked .vwdrow { opacity: .6; }
 .vmonths.picked .vmonth:has(.day.sel) { opacity: 1; filter: none; }
-.vmonths.picked .vmonth:has(.day.sel) .day:not(.sel):not(.today) { opacity: .3; }
-.vmonths.picked .day.sel { transform: scale(1.12); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 45%, transparent); z-index: 2; }
-.vmonths.picked .vmonth:has(.day.sel) .day.today { opacity: .55; }
-.vmonths.picked .vhead { opacity: .5; }
+.vmonths.picked .vmonth:has(.day.sel) .day:not(.sel):not(.today) { opacity: .28; }
+.vmonths.picked .day.sel { transform: scale(1.1); box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 50%, transparent); z-index: 2; }
+.vmonths.picked .vmonth:has(.day.sel) .day.today { opacity: .6; }
+.vmonths.picked .vhead { opacity: .4; }
 .vmonths.picked .vmonth:has(.day.sel) .vhead { opacity: 1; }
+
 .dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--good); }
 .abs { color: var(--bad); font-weight: 800; }
 .unm { color: var(--warn); font-weight: 800; }
 em.off { color: var(--off); }
 .day.sel .abs, .day.sel em.off, .day.sel .unm { color: var(--on-accent); }
 .day.sel .dot { background: var(--on-accent); }
-.calday { margin-top: 14px; animation: calday-in .4s cubic-bezier(.2, .9, .25, 1); }
-@keyframes calday-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.day.today .dot { background: var(--accent); }
+
+.calday { margin-top: 14px; animation: calday-in .38s cubic-bezier(.2,.9,.25,1); }
+@keyframes calday-in { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
 body.fast .calday { animation: none; }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 16px; font-size: 13px; color: var(--muted); }
 .legend .hol { background: var(--warn-soft); color: var(--warn); padding: 0 6px; border-radius: 4px; }
