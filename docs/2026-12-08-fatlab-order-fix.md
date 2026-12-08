@@ -83,3 +83,60 @@ The Calendar tab no longer flips one month at a time. It is now **one continuous
 - `node --check app.js` passes; `node test/build.test.js` (class-list algorithm) still 8/8.
 - Month/week generation checked standalone: Dec 2025 → Apr 2026 enumerated correctly; April 2026 lays out as 5 full 7-wide week rows.
 - No references remain to `calMonth`, `slideMonth`, `shiftMonth`, `calClamp`, `monthStep` or `calDrag`.
+
+---
+
+# Changelog
+
+## v1.39.2 — 2026-12-09
+
+**Bug: Lab class appearing after Lab FAT / 13 Apr still showing as upcoming lab**
+
+Root cause: `lastLab` was derived only from a "LID for lab" calendar entry. If that entry was absent or mismatched, `lastLab` defaulted to `lastTheory` — which is after the Lab FAT date — so lab classes on and after the exam day were still generated as upcoming sessions.
+
+Fix:
+- Introduced `effectiveLastLab` = day before the first Lab FAT calendar entry, whichever is earlier between that and `lastLab`.
+- All course generation, skip-budget cutoffs, and the auto-added "Lab FAT" exam entry now use `effectiveLastLab`.
+- Double-guard: lab course rows on `labFatDays` are still dropped even if `effectiveLastLab` calculation somehow missed them.
+
+Result: no lab sessions generated on or after the Lab FAT date; attendance % and "can skip N labs" count correctly against exactly the classes that exist before the exam.
+
+---
+
+## v1.39.1 — 2026-12-08
+
+**Bug: Lab subject still showing on FAT LAB day in calendar + blank calendar cells had dark background**
+
+- Lab portal row drop: broadened condition from `isLabSlot(slot)` to `lab || isLabSlot(slot)` — catches any slot format the portal uses for lab exams.
+- Added `labFatDays.has(d)` guard in the future-class generation loop so lab courses can never get a session generated on the exam run regardless of slot naming.
+- `.vweek .blank`: added `background: transparent; pointer-events: none` — empty cells no longer render as dark panel tiles.
+
+---
+
+## v1.39.0 — 2026-12-08
+
+**Feature: Continuous vertical calendar + tap-to-focus day**
+
+Replaced the one-month-at-a-time horizontal swipe calendar with:
+- One vertical scroller covering the full semester, all months stacked.
+- `scroll-snap-type: y proximity` — settles on week rows, not arbitrary pixels.
+- Tap a day: other months blur and dim (per-month GPU layer, cheap on low-end devices), the picked day scales up with an accent glow, its classes slide up below the grid in an animated panel (fully markable). Tap again or Close to dismiss.
+- **Today** chip scrolls back to current week.
+- `content-visibility: auto` on each month — offscreen months cost nothing.
+- `max-height: min(72dvh, 660px)` — no jump when mobile URL bar appears/disappears.
+- Rotation/resize re-centers the focused week automatically.
+- Removed: prev/next month arrows, `shiftMonth`, `slideMonth`, month-drag (touch + trackpad), keyboard arrow month-flip — all replaced by native scroll.
+
+---
+
+## v1.38.0 — 2026-12-08
+
+**Feature: Lab-FAT day-order classes — theory runs, lab does not**
+
+Rule: a calendar day written "FAT LAB \<Weekday\> Order" runs that weekday's theory timetable. The lab slot that day is the exam (compulsory, not counted, never shown to mark).
+
+- `fatOrderDays`: days with FAT+LAB in the calendar AND a Day Order — theory classes generated for these.
+- `labFatDays`: all FAT+LAB days — lab portal rows and future lab sessions dropped entirely.
+- `examOf()`: Lab FAT detection now matches "FAT LAB" word order (was only "LAB FAT").
+- Calendar and week-strip: days with sessions paint as class regardless of calendar type.
+- Test harness: `test/build.test.js` — 8 checks, all pass.

@@ -1,7 +1,7 @@
 "use strict";
 
 const KEY = "attendance.v3";
-const APP_VERSION = "1.39.0"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
+const APP_VERSION = "1.39.2"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -92,6 +92,10 @@ function build(data) {
   const fatText = d => (cal[d] ? cal[d].type + " " + cal[d].detail : "");
   const isLabFatOrdered = d => cal[d] && /\bFAT\b/i.test(fatText(d)) && /\bLAB\b/i.test(fatText(d)) && /Day Order/i.test(cal[d].detail);
   const fatOrderDays = dates.filter(isLabFatOrdered);
+  // If the portal calendar has no "LID for lab" entry, derive the last lab day from
+  // the first lab-FAT date (the exam day itself cannot be a class day).
+  const firstLabFat = dates.find(d => cal[d] && /\bFAT\b/i.test(fatText(d)) && /\bLAB\b/i.test(fatText(d)));
+  const effectiveLastLab = (firstLabFat && firstLabFat <= lastLab) ? addDays(firstLabFat, -1) : lastLab;
   const orderOf = d => {
     const m = cal[d] && cal[d].detail.match(/(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday) Day Order/i);
     return m ? DAY_NAMES[m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()] : WD[parse(d).getDay()];
@@ -118,7 +122,7 @@ function build(data) {
     // portal's last record are left exactly as the portal has them.
     const lastRecord = c.rows.reduce((m, r) => (r[0] > m ? r[0] : m), "");
     for (const d of classDays) {
-      if (d <= lastRecord || d > lastTheory || (lab && d > lastLab) || (lab && labFatDays.has(d))) continue;
+      if (d <= lastRecord || d > lastTheory || (lab && d > effectiveLastLab) || (lab && labFatDays.has(d))) continue;
       const order = orderOf(d);
       const hits = slots.filter(s => (SLOT_AT[s] || []).some(x => x.day === order));
       if (!hits.length) continue;
@@ -162,9 +166,9 @@ function build(data) {
     else exams.push({ ...e, start: d, end: d });
   }
   if (lastTheory && !exams.some(e => !e.lab && e.start > lastTheory)) exams.push({ label: "FAT", lab: false, start: addDays(lastTheory, 1), end: addDays(lastTheory, 1) });
-  if (lastLab && !exams.some(e => e.lab && e.start > lastLab)) exams.push({ label: "Lab FAT", lab: true, start: addDays(lastLab, 1), end: addDays(lastLab, 1) });
+  if (lastLab && !exams.some(e => e.lab && e.start > effectiveLastLab)) exams.push({ label: "Lab FAT", lab: true, start: addDays(effectiveLastLab, 1), end: addDays(effectiveLastLab, 1) });
   exams.sort((a, b) => a.start.localeCompare(b.start));
-  return { sem: data.sem, at: data.at, cal, dates, lastTheory, lastLab, orderOf, isClassDay, courses, exams };
+  return { sem: data.sem, at: data.at, cal, dates, lastTheory, lastLab: effectiveLastLab, orderOf, isClassDay, courses, exams };
 }
 
 const editKey = (c, k) => `${c.key}|${k.date}|${k.slot}`;
