@@ -110,14 +110,15 @@ function build(data) {
     for (const [date, slot, st] of c.rows) {
       // The lab FAT exam itself: attendance there is compulsory but it is not a class,
       // so it never shows up to be marked (or counted) at all.
-      if (labFatDays.has(date) && isLabSlot(slot)) continue;
+      // Drop it if either: the specific slot is a lab slot, OR the whole course is a lab course.
+      if (labFatDays.has(date) && (lab || isLabSlot(slot))) continue;
       byKey.set(`${date}|${slot}`, { date, slot, units: slot.split("+").length, portal: st, time: timeOf(slot, orderOf(date)) });
     }
     // Expected classes from the timetable, so future ones show up too. Days up to the
     // portal's last record are left exactly as the portal has them.
     const lastRecord = c.rows.reduce((m, r) => (r[0] > m ? r[0] : m), "");
     for (const d of classDays) {
-      if (d <= lastRecord || d > lastTheory || (lab && d > lastLab)) continue;
+      if (d <= lastRecord || d > lastTheory || (lab && d > lastLab) || (lab && labFatDays.has(d))) continue;
       const order = orderOf(d);
       const hits = slots.filter(s => (SLOT_AT[s] || []).some(x => x.day === order));
       if (!hits.length) continue;

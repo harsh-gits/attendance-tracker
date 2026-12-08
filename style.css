@@ -377,8 +377,8 @@ td.run { text-align: right; font-weight: 700; white-space: nowrap; }
 .vhead b { font-size: 17px; letter-spacing: .2px; }
 .vhead small { font-size: 12.5px; color: var(--muted); }
 .vweek { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; scroll-snap-align: start; margin-bottom: 4px; }
-.vweek .blank { aspect-ratio: 1; }
-.day { position: relative; aspect-ratio: 1; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 14.5px; font-weight: 600; padding: 0; touch-action: pan-y; transition: transform .35s cubic-bezier(.2, .9, .25, 1.2), opacity .3s, filter .3s; }
+.vweek .blank { aspect-ratio: 1; background: transparent; pointer-events: none; }
+.day { position: relative; aspect-ratio: 1; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: clamp(12px, 3.5vw, 14.5px); font-weight: 600; padding: 0; touch-action: pan-y; min-width: 0; transition: transform .35s cubic-bezier(.2, .9, .25, 1.2), opacity .3s, filter .3s; }
 .day:active { transform: scale(.92); }
 @media (hover: hover) { .day:not(.off):hover { border-color: var(--accent); } }
 .day.off { background: transparent; border-color: transparent; color: var(--off); }
