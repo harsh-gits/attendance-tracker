@@ -366,19 +366,45 @@ td.run { text-align: right; font-weight: 700; white-space: nowrap; }
 /* ---------- calendar ---------- */
 .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .wd { text-align: center; font-size: 12.5px; color: var(--muted); padding-bottom: 2px; font-weight: 650; }
-.day { position: relative; aspect-ratio: 1; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 14.5px; font-weight: 600; padding: 0; }
+.vwrap { display: flex; flex-direction: column; gap: 6px; }
+.vtop { display: flex; align-items: center; gap: 10px; }
+.wdrow { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); font-size: 12.5px; color: var(--muted); font-weight: 650; text-align: center; letter-spacing: .4px; }
+.vmonths { position: relative; max-height: min(72vh, 660px); max-height: min(72dvh, 660px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; will-change: scroll-position;
+  scroll-snap-type: y proximity; padding: 4px 2px 40vh; padding-bottom: 40dvh; border-radius: 18px; background: var(--panel-2, transparent); border: 1px solid var(--line); }
+.vmonth { padding: 0 2px; content-visibility: auto; contain-intrinsic-size: auto 340px; }
+.vmonth + .vmonth { margin-top: 10px; }
+.vhead { display: flex; align-items: baseline; gap: 10px; padding: 8px 6px 10px; scroll-snap-align: start; }
+.vhead b { font-size: 17px; letter-spacing: .2px; }
+.vhead small { font-size: 12.5px; color: var(--muted); }
+.vweek { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; scroll-snap-align: start; margin-bottom: 4px; }
+.vweek .blank { aspect-ratio: 1; }
+.day { position: relative; aspect-ratio: 1; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 14.5px; font-weight: 600; padding: 0; touch-action: pan-y; transition: transform .35s cubic-bezier(.2, .9, .25, 1.2), opacity .3s, filter .3s; }
+.day:active { transform: scale(.92); }
+@media (hover: hover) { .day:not(.off):hover { border-color: var(--accent); } }
 .day.off { background: transparent; border-color: transparent; color: var(--off); }
 .day.holiday { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
 .day.exam { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .day.today { border-color: var(--accent); }
 .day.sel { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .day em, .legend em { font-style: normal; font-size: 12px; line-height: 1; }
+/* Focused day: other months recede in one cheap blur layer each; inside the
+   focused month only opacity changes, so low-end devices stay at 60fps. */
+.vmonths.picked .vmonth { transition: filter .45s cubic-bezier(.2, .9, .25, 1), opacity .45s; opacity: .4; filter: saturate(.5) blur(1.2px); }
+.vmonths.picked .vmonth:has(.day.sel) { opacity: 1; filter: none; }
+.vmonths.picked .vmonth:has(.day.sel) .day:not(.sel):not(.today) { opacity: .3; }
+.vmonths.picked .day.sel { transform: scale(1.12); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 45%, transparent); z-index: 2; }
+.vmonths.picked .vmonth:has(.day.sel) .day.today { opacity: .55; }
+.vmonths.picked .vhead { opacity: .5; }
+.vmonths.picked .vmonth:has(.day.sel) .vhead { opacity: 1; }
 .dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--good); }
 .abs { color: var(--bad); font-weight: 800; }
 .unm { color: var(--warn); font-weight: 800; }
 em.off { color: var(--off); }
 .day.sel .abs, .day.sel em.off, .day.sel .unm { color: var(--on-accent); }
 .day.sel .dot { background: var(--on-accent); }
+.calday { margin-top: 14px; animation: calday-in .4s cubic-bezier(.2, .9, .25, 1); }
+@keyframes calday-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+body.fast .calday { animation: none; }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 16px; font-size: 13px; color: var(--muted); }
 .legend .hol { background: var(--warn-soft); color: var(--warn); padding: 0 6px; border-radius: 4px; }
 .legend .exm { background: var(--accent-soft); color: var(--accent); padding: 0 6px; border-radius: 4px; }

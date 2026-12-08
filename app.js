@@ -1,7 +1,7 @@
 "use strict";
 
 const KEY = "attendance.v3";
-const APP_VERSION = "1.37.0"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
+const APP_VERSION = "1.39.0"; // semver: new feature → minor, fix → patch; keep in step with CACHE in sw.js
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -70,7 +70,7 @@ let state = load();
 let M = null;          // everything derived from the imported data
 let sel = todayIso();
 let tab = "day";
-let calMonth = null; // "YYYY-MM" on show in the Calendar tab; follows the selected day when the tab opens
+let calPicked = false; // Calendar tab: a day is focused (grid blurred back, day lit up)
 let openCourse = null; // course shown in the Subjects tab
 let flashIds = [];
 
@@ -86,17 +86,31 @@ function build(data) {
   const classDays = dates.filter(isClassDay);
   const lastTheory = dates.find(d => /LID for theory/i.test(cal[d].detail)) || classDays[classDays.length - 1] || "";
   const lastLab = dates.find(d => /LID for lab/i.test(cal[d].detail)) || lastTheory;
+  // A lab-FAT day that also carries a day order ("FAT LAB Wednesday Order"): the theory
+  // timetable of that order runs that day, while the lab slot meets as its exam
+  // (compulsory, not counted as a class). So: theory classes yes, lab classes no.
+  const fatText = d => (cal[d] ? cal[d].type + " " + cal[d].detail : "");
+  const isLabFatOrdered = d => cal[d] && /\bFAT\b/i.test(fatText(d)) && /\bLAB\b/i.test(fatText(d)) && /Day Order/i.test(cal[d].detail);
+  const fatOrderDays = dates.filter(isLabFatOrdered);
   const orderOf = d => {
     const m = cal[d] && cal[d].detail.match(/(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday) Day Order/i);
     return m ? DAY_NAMES[m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()] : WD[parse(d).getDay()];
   };
 
+  // Days on the lab FAT exam run (any "FAT ... LAB" calendar row): the lab meets as its
+  // exam there, compulsory and not counted, so lab sessions on these days are not classes.
+  const labFatDays = new Set(dates.filter(d => cal[d] && /\bFAT\b/i.test(fatText(d)) && /\bLAB\b/i.test(fatText(d))));
+
   const courses = data.courses.map(c => {
     const slots = c.slot.split("+");
     const lab = slots.some(s => /^L\d+$/.test(s));
     const course = { key: `${c.code}|${c.slot}`, code: c.code, name: c.name, type: c.type, slot: c.slot, slots, lab, portal: c.att, classes: [] };
+    const isLabSlot = s => s.split("+").some(x => /^L\d+$/.test(x));
     const byKey = new Map();
     for (const [date, slot, st] of c.rows) {
+      // The lab FAT exam itself: attendance there is compulsory but it is not a class,
+      // so it never shows up to be marked (or counted) at all.
+      if (labFatDays.has(date) && isLabSlot(slot)) continue;
       byKey.set(`${date}|${slot}`, { date, slot, units: slot.split("+").length, portal: st, time: timeOf(slot, orderOf(date)) });
     }
     // Expected classes from the timetable, so future ones show up too. Days up to the
@@ -113,6 +127,18 @@ function build(data) {
         if (!byKey.has(k)) byKey.set(k, { date: d, slot, units: slot.split("+").length, portal: null, time: timeOf(slot, order) });
       }
     }
+    // Lab-FAT days carrying a day order still run the THEORY classes of that order
+    // (even past the theory LID), while the lab slot is the exam: labs are left out,
+    // and only lab classes before this run count.
+    for (const d of fatOrderDays) {
+      if (d <= lastRecord) continue;
+      const order = orderOf(d);
+      const hits = slots.filter(s => !isLabSlot(s) && (SLOT_AT[s] || []).some(x => x.day === order));
+      for (const slot of hits) {
+        const k = `${d}|${slot}`;
+        if (!byKey.has(k)) byKey.set(k, { date: d, slot, units: slot.split("+").length, portal: null, time: timeOf(slot, order) });
+      }
+    }
     course.classes = [...byKey.values()].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     course.perSession = Math.max(1, ...course.classes.map(x => x.units));
     return course;
@@ -120,7 +146,7 @@ function build(data) {
   // Exam periods: runs of CAT / FAT days in the calendar, plus FAT after the last class day.
   const examOf = d => {
     const text = cal[d].type + " " + cal[d].detail;
-    if (/LAB\s*FAT/i.test(text)) return { label: "Lab FAT", lab: true };
+    if (/\bFAT\b/i.test(text) && /\bLAB\b/i.test(text)) return { label: "Lab FAT", lab: true };
     const m = text.match(/CAT\s*-?\s*(I{1,3}|\d)\b/i);
     if (m) return { label: "CAT-" + m[1].toUpperCase(), lab: false };
     if (/\bFAT\b/i.test(cal[d].type)) return { label: "FAT", lab: false };
@@ -495,7 +521,7 @@ function render() {
   if (setup) { $("#tab-day").innerHTML = importHtml(true); return; }
   if (tab === "day") renderDay();
   if (tab === "subj") renderSubjects();
-  if (tab !== "cal") calMonth = null;
+  if (tab !== "cal") calPicked = false;
   if (tab === "cal") renderCal();
   if (tab === "log") renderLog();
   if (tab === "set") renderSettings();
@@ -706,7 +732,7 @@ function weekStrip() {
   let h = `<div class="week"><button class="wk-arrow" data-act="prevWeek" aria-label="Previous week">${ICON.left}</button><div class="wk-days">`;
   for (let ds = from; ds <= to; ds = addDays(ds, 1)) {
     const x = parse(ds), info = M.cal[ds], { abs = 0, cls = 0, unm = 0 } = byDay[ds] || {};
-    const kind = !info ? "off" : /holiday/i.test(info.type) ? "hol" : /CAT|FAT/i.test(info.type) ? "exam" : cls ? "class" : "off";
+    const kind = !info ? "off" : /holiday/i.test(info.type) ? "hol" : cls ? "class" : /CAT|FAT/i.test(info.type) ? "exam" : "off";
     const mark = abs ? `<i class="m abs"></i>` : unm ? `<i class="m unm"></i>` : cls ? `<i class="m"></i>` : "";
     const mo = x.getDate() === 1 || ds === from ? `<em class="mo">${x.toLocaleString("en", { month: "short" })}</em>` : "";
     h += `<button class="wk ${kind}${ds === sel ? " sel" : ""}${ds === today ? " today" : ""}" data-date="${ds}">${mo}<small>${WD[x.getDay()][0]}</small><b>${x.getDate()}</b>${mark}</button>`;
@@ -942,60 +968,105 @@ function renderLog() {
 }
 
 const calRange = () => [M.dates[0].slice(0, 7), M.dates[M.dates.length - 1].slice(0, 7)];
-const calClamp = k => { const [lo, hi] = calRange(); return k < lo ? lo : k > hi ? hi : k; };
-function shiftMonth(n) {
-  const [y, m] = calMonth.split("-").map(Number), d = new Date(y, m - 1 + n, 1);
-  const k = calClamp(n ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}` : todayIso().slice(0, 7));
-  if (k === calMonth) return;
-  const dir = k > calMonth ? "next" : "prev";
-  go(() => { calMonth = k; render(); }, dir);
-}
-// One month at a time; the chosen day's classes sit under the grid and can be marked there.
+// The calendar as one continuous vertical scroller: every month of the semester in
+// order, with native momentum and scroll-snap that settles on week rows. Tapping a
+// day focuses it — the grid blurs back, the day stays lit, its classes slide up.
 function renderCal() {
   const today = todayIso(), [lo, hi] = calRange();
-  if (!calMonth) calMonth = calClamp(sel.slice(0, 7));
-  const [y, mm] = calMonth.split("-").map(Number), m = mm - 1;
-  let grid = WD.map(w => `<div class="wd">${w[0]}</div>`).join(""), classDays = 0, missed = 0, open = 0;
-  const firstDay = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
-  for (let i = 0; i < firstDay; i++) grid += `<div></div>`;
-  for (let d = 1; d <= days; d++) {
-    const ds = `${calMonth}-${pad(d)}`, info = M.cal[ds];
-    const kind = !info ? "off" : M.isClassDay(ds) ? "class" : /holiday/i.test(info.type) ? "holiday" : /CAT|FAT|exam/i.test(info.type) ? "exam" : "off";
-    let abs = 0, unmarked = 0;
+  const months = [];
+  let [y, m] = lo.split("-").map(Number), [hy, hm] = hi.split("-").map(Number);
+  while (y < hy || (y === hy && m <= hm)) { months.push([y, m]); if (++m > 12) { m = 1; y++; } }
+
+  const mkCell = ds => {
+    const info = M.cal[ds];
+    let abs = 0, unmarked = 0, cls = 0;
     for (const c of M.courses) for (const k of c.classes) {
       if (k.date !== ds) continue;
       const st = statusOf(c, k);
+      cls++;
       if (st === "A") abs++;
       if (st === null && ds <= today) unmarked++;
     }
-    if (kind === "class") classDays++;
-    missed += abs; open += unmarked;
+    const kind = !info ? "off" : /holiday/i.test(info.type) ? "holiday" : cls || M.isClassDay(ds) ? "class" : /CAT|FAT|exam/i.test(info.type) ? "exam" : "off";
     const dot = abs ? `<em class="abs">${abs}✗</em>` : unmarked ? `<em class="unm">?</em>` : kind === "class" ? `<em class="dot"></em>` : "";
-    const order = M.isClassDay(ds) && M.orderOf(ds) !== WD[parse(ds).getDay()] ? " order" : "";
-    grid += `<button class="day ${kind}${order}${ds === today ? " today" : ""}${ds === sel ? " sel" : ""}" data-date="${ds}" title="${esc(info ? info.type + " " + info.detail : "")}">${d}${dot}</button>`;
+    const order = M.orderOf(ds) !== WD[parse(ds).getDay()] && (M.isClassDay(ds) || cls) ? " order" : "";
+    const html = `<button class="day ${kind}${order}${ds === today ? " today" : ""}${ds === sel ? " sel" : ""}" data-date="${ds}" title="${esc(info ? info.type + " " + info.detail : "")}" tabindex="-1">${+ds.slice(8)}${dot}</button>`;
+    return { html, kind, abs, unmarked };
+  };
+
+  let monthsHtml = "";
+  for (const [y, m] of months) {
+    const mm = m - 1, first = new Date(y, mm, 1).getDay(), days = new Date(y, mm + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < first; i++) cells.push(null);
+    let cd = 0, ms = 0, op = 0;
+    for (let d = 1; d <= days; d++) {
+      const ds = `${y}-${pad(m)}-${pad(d)}`, x = mkCell(ds);
+      cells.push(x);
+      if (x.kind === "class") cd++;
+      ms += x.abs; op += x.unmarked;
+    }
+    while (cells.length % 7) cells.push(null);
+    const facts = [`${cd} class ${cd === 1 ? "day" : "days"}`, ms ? `${ms} missed` : "", op ? `${op} not marked` : ""].filter(Boolean).join(" · ");
+    monthsHtml += `<section class="vmonth"><header class="vhead"><b>${MONTH_FULL[mm]} ${y}</b><small>${facts}</small></header>` +
+      Array.from({ length: cells.length / 7 }, (_, w) => `<div class="vweek">` +
+        cells.slice(w * 7, w * 7 + 7).map(x => x ? x.html : `<i class="blank"></i>`).join("") + `</div>`).join("") +
+      `</section>`;
   }
-  const facts = [`${classDays} class ${classDays === 1 ? "day" : "days"}`, missed ? `${missed} missed` : "", open ? `${open} not marked` : ""].filter(Boolean).join(", ");
-  let h = `<div class="calmonth"><div class="calhead">
-      <button class="wk-arrow" data-act="prevMonth" aria-label="Previous month"${calMonth <= lo ? " disabled" : ""}>${ICON.left}</button>
-      <div class="caltitle"><b>${MONTH_FULL[m]} ${y}</b><small>${facts}</small></div>
-      ${calMonth !== calClamp(today.slice(0, 7)) ? `<button class="chip" data-act="thisMonth">This month</button>` : ""}
-      <button class="wk-arrow" data-act="nextMonth" aria-label="Next month"${calMonth >= hi ? " disabled" : ""}>${ICON.right}</button>
-    </div><div class="grid">${grid}</div></div>
-    <div class="legend"><span><em class="dot"></em> class day</span><span><em class="abs">✗</em> absent</span><span><em class="unm">?</em> not marked</span><span class="hol">holiday</span><span class="exm">exams</span></div>`;
-  if (sel.slice(0, 7) === calMonth) {
-    const info = M.cal[sel], label = !info ? "Outside the semester calendar" : [info.type, info.detail.replace(/^\(|\)$/g, "")].filter(Boolean).join(" · ");
-    const sessions = [];
-    for (const c of M.courses) for (const k of c.classes) if (k.date === sel) sessions.push({ c, k });
-    sessions.sort((p, q) => p.k.time.localeCompare(q.k.time));
-    h += `<div class="calday"><div class="daynav"><div class="date"><b>${sel === today ? "Today · " : ""}${nice(sel)}</b><small>${esc(label)}</small></div>
-      <button class="chip" data-date="${sel}">Open day ${ICON.right}</button></div>`
-      + (sessions.length ? `<div class="sessions">${sessions.map(({ c, k }) => `
-        <div class="sess st-${statusOf(c, k) || "none"}"><time class="stime">${k.time || ""}</time>
-          <div class="sinfo"><b>${esc(c.name)}</b><small>${k.units > 1 ? `${k.units} slots · ` : ""}${esc(k.slot)} ${sourceTag(c, k)}</small></div>
-          ${statusButtons(c, k)}</div>`).join("")}</div>`
-        : `<p class="note">${info && /holiday/i.test(info.type) ? "Holiday, no classes." : "No classes on this day."}</p>`) + `</div>`;
-  } else h += `<p class="note calday">Tap a day to see and mark its classes.</p>`;
+
+  let h = `<div class="vwrap">
+      <div class="vtop"><div class="wdrow">${WD.map(w => `<span>${w[0]}</span>`).join("")}</div>
+        <button class="chip" data-act="calToday">Today</button></div>
+      <div class="vmonths${calPicked ? " picked" : ""}" id="vmonths">${monthsHtml}</div>
+    </div>
+    <div class="legend"><span><em class="dot"></em> class day</span><span><em class="abs">✗</em> absent</span><span><em class="unm">?</em> not marked</span><span class="hol">holiday</span><span class="exm">exams</span></div>
+    <div class="calday" id="calday"></div>`;
   morph($("#tab-cal"), h);
+  renderCalDayPanel();
+  placeCal();
+}
+
+// Keeps the chosen (or today's) week in view when the Calendar tab opens.
+function placeCal(smooth) {
+  const box = $("#vmonths");
+  if (!box) return;
+  const el = box.querySelector(`.day[data-date="${sel}"]`) || box.querySelector(".day.today");
+  if (el) box.scrollTo({ top: Math.max(0, el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2), behavior: smooth && !calm() ? "smooth" : "auto" });
+}
+
+// The classes of the selected day, under the scroller.
+function renderCalDayPanel() {
+  const today = todayIso(), info = M.cal[sel], panel = $("#calday");
+  if (!panel) return;
+  if (!calPicked) { panel.innerHTML = `<p class="note empty small">Tap a day to focus it and mark its classes.</p>`; return; }
+  const label = !info ? "Outside the semester calendar" : [info.type, info.detail.replace(/^\(|\)$/g, "")].filter(Boolean).join(" · ");
+  const sessions = [];
+  for (const c of M.courses) for (const k of c.classes) if (k.date === sel) sessions.push({ c, k });
+  sessions.sort((p, q) => p.k.time.localeCompare(q.k.time));
+  panel.innerHTML = `<div class="daynav"><div class="date"><b>${sel === today ? "Today · " : ""}${nice(sel)}</b><small>${esc(label)}</small></div>
+      <div class="quick"><button class="chip" data-act="calClear">Close</button><button class="chip" data-date="${sel}">Open day ${ICON.right}</button></div></div>`
+    + (sessions.length ? `<div class="sessions">${sessions.map(({ c, k }) => `
+      <div class="sess st-${statusOf(c, k) || "none"}"><time class="stime">${k.time || ""}</time>
+        <div class="sinfo"><b>${esc(c.name)}</b><small>${k.units > 1 ? `${k.units} slots · ` : ""}${esc(k.slot)} ${sourceTag(c, k)}</small></div>
+        ${statusButtons(c, k)}</div>`).join("")}</div>`
+      : `<p class="note">${info && /holiday/i.test(info.type) ? "Holiday, no classes." : "No classes on this day."}</p>`);
+}
+
+// Tap a day in the Calendar: focus it (blur the grid, light the day) and bring up
+// its classes. Tap the focused day again to let the grid settle back.
+function pickCalDay(d) {
+  const box = $("#vmonths");
+  if (!box) return;
+  const was = d === sel && calPicked;
+  sel = d;
+  box.querySelectorAll(".day.sel").forEach(b => b.classList.remove("sel"));
+  const el = box.querySelector(`.day[data-date="${d}"]`);
+  if (el) el.classList.add("sel");
+  calPicked = !was;
+  box.classList.toggle("picked", calPicked);
+  renderCalDayPanel();
+  const panel = $("#calday");
+  if (calPicked && panel) panel.scrollIntoView({ behavior: calm() ? "auto" : "smooth", block: "nearest" });
 }
 
 function renderSettings() {
@@ -1547,14 +1618,14 @@ document.addEventListener("click", e => {
   }
   if (t.dataset.date) {
     const d = t.dataset.date;
-    if (tab === "cal" && t.closest(".grid") && d !== sel) { sel = d; render(); return; }
+    if (tab === "cal" && t.closest(".vmonths")) { pickCalDay(d); return; }
     if (t.closest(".week") && tab === "day") { moveTo(d); return; }
     sel = d; tab = "day"; render(); window.scrollTo(0, 0);
     return;
   }
   const act = t.dataset.act;
-  if (act === "prevMonth" || act === "nextMonth") { slideMonth(act === "nextMonth" ? 1 : -1); return; }
-  if (act === "thisMonth") { shiftMonth(0); return; }
+  if (act === "calToday") { sel = todayIso(); calPicked = false; render(); return; }
+  if (act === "calClear") { calPicked = false; const box = $("#vmonths"); if (box) box.classList.remove("picked"); renderCalDayPanel(); return; }
   if (act === "dayEdit") openDaySheet();
   if (act === "sheetClose") $("#sheet").hidden = true;
   if (act === "dayApply" && !t.disabled) applyDayChange();
@@ -1712,6 +1783,12 @@ window.addEventListener("resize", () => {
   x.el.scrollLeft = Math.max(0, i) * x.step;
   stripLeft = x.el.scrollLeft;
 });
+// Rotating the phone (or resizing a window) while on the Calendar: put the focused
+// week back in view once the new layout has settled.
+window.addEventListener("resize", () => {
+  if (tab !== "cal" || !M) return;
+  requestAnimationFrame(() => placeCal());
+});
 // Laptops: drag the strip with the mouse (trackpads already scroll it sideways).
 let stripDrag = null, stripDragged = false;
 document.addEventListener("pointerdown", e => {
@@ -1823,91 +1900,3 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
   try { if (sessionStorage.getItem("justUpdated")) { sessionStorage.removeItem("justUpdated"); setTimeout(() => toast(`Updated ✓ (v${APP_VERSION})`), 400); } } catch (e) { /* ignore */ }
 }
 
-// Calendar: the month follows a finger (phone) or two fingers on a trackpad (laptop),
-// then slides to the next or previous month. Arrow keys slide it too.
-const monthStep = n => { const [y, m] = calMonth.split("-").map(Number), d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
-const monthOk = k => { const [lo, hi] = calRange(); return k >= lo && k <= hi; };
-let calDrag = null;
-function calDragMove(dx) {
-  const d = calDrag;
-  if (!d.el) { d.el = $(".calmonth"); if (d.el) d.el.style.transition = "none"; }
-  d.dx = dx;
-  if (!d.el || calm()) return;
-  const pull = monthOk(monthStep(dx < 0 ? 1 : -1)) ? dx : dx / 4; // rubber-band past the semester
-  d.el.style.transform = `translateX(${pull}px)`;
-  d.el.style.opacity = String(1 - Math.min(.4, Math.abs(pull) / Math.min(innerWidth, 700)));
-}
-function calDragEnd() {
-  const d = calDrag;
-  calDrag = null;
-  if (!d) return;
-  const w = Math.min(innerWidth, 700), dir = d.dx < 0 ? 1 : -1, next = monthStep(dir);
-  const fast = Math.abs(d.dx) > 40 && Math.abs(d.dx) / (Date.now() - d.t) > .35;
-  slideMonth(monthOk(next) && (Math.abs(d.dx) > w * .25 || fast) ? dir : 0, d.el);
-}
-// dir 1 = next month, -1 = previous, 0 = spring back.
-function slideMonth(dir, el = $(".calmonth")) {
-  const w = Math.min(innerWidth, 700), next = dir ? monthStep(dir) : calMonth;
-  if (!el || calm()) { if (dir) { calMonth = next; render(); } return; }
-  el.style.transition = "transform .2s var(--ease-out), opacity .2s";
-  if (!dir) { el.style.transform = ""; el.style.opacity = ""; return; }
-  buzz(8);
-  el.style.transform = `translateX(${-dir * w * .5}px)`;
-  el.style.opacity = "0";
-  setTimeout(() => {
-    calMonth = next; render();
-    const nm = $(".calmonth");
-    if (!nm) return;
-    nm.style.transition = "none";
-    nm.style.transform = `translateX(${dir * w * .3}px)`;
-    nm.style.opacity = "0";
-    nm.getBoundingClientRect();
-    nm.style.transition = "transform .34s var(--ease-out), opacity .26s";
-    nm.style.transform = ""; nm.style.opacity = "";
-  }, 170);
-}
-// Phone
-let calTouch = null;
-document.addEventListener("touchstart", e => {
-  const ok = tab === "cal" && M && calMonth && e.touches.length === 1 && e.target.closest("#tab-cal") && !e.target.closest(".seg, .calday, input, select");
-  calTouch = ok ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
-}, { passive: true });
-document.addEventListener("touchmove", e => {
-  if (!calTouch) return;
-  const dx = e.touches[0].clientX - calTouch.x, dy = e.touches[0].clientY - calTouch.y;
-  if (!calDrag) {
-    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { calTouch = null; return; } // scrolling the page
-    if (Math.abs(dx) < 12) return;
-    calDrag = { t: Date.now(), dx: 0 };
-  }
-  calDragMove(dx);
-}, { passive: true });
-document.addEventListener("touchend", () => { calTouch = null; if (calDrag) calDragEnd(); }, { passive: true });
-// Laptop trackpad: horizontal two-finger swipe; it settles once the fingers stop.
-let wheelIdle = 0, wheelLock = 0;
-document.addEventListener("wheel", e => {
-  if (tab !== "cal" || !M || !calMonth || !e.target.closest("#tab-cal") || e.target.closest(".calday")) return;
-  if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) && !calDrag) return; // vertical scroll stays a scroll
-  e.preventDefault(); // keep the browser's own back/forward swipe out of it
-  if (Date.now() < wheelLock) return; // the swipe's leftover momentum after a flip
-  if (!calDrag) calDrag = { t: Date.now(), dx: 0, wheel: true };
-  calDragMove(Math.max(-400, Math.min(400, calDrag.dx - e.deltaX)));
-  clearTimeout(wheelIdle);
-  wheelIdle = setTimeout(() => {
-    if (!calDrag) return;
-    const flipping = Math.abs(calDrag.dx) > Math.min(innerWidth, 700) * .15;
-    calDrag.t = Date.now() - 1e4; // trackpad: decide on distance only
-    if (flipping) calDrag.dx = Math.sign(calDrag.dx) * Math.min(innerWidth, 700); // a short flick is enough
-    calDragEnd();
-    if (flipping) wheelLock = Date.now() + 450;
-  }, 90);
-}, { passive: false });
-// Keyboard
-document.addEventListener("keydown", e => {
-  if (tab !== "cal" || !M || !calMonth || calDrag || e.altKey || e.metaKey || e.ctrlKey) return;
-  if (e.target.closest && e.target.closest("input, select, textarea, .seg")) return;
-  const dir = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-  if (!dir || !monthOk(monthStep(dir))) return;
-  e.preventDefault();
-  slideMonth(dir);
-});
